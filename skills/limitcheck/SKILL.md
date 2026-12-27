@@ -33,3 +33,11 @@ Never invent a limit value. If there is no usage source, report that the check i
 
 The command is intentionally shell-and-JSON only so the same behavior works in Codex, Claude Code, Cursor, OpenCode, CrocBot, and custom harnesses.
 
+<!-- limitcheck:skill-begin -->
+## Live Codex provider bridge
+
+`limitcheck status --json` only parses a payload; it does not fetch Codex usage. Inspect the current tool inventory for the read-only provider tool documented in the Notion handoff (`mcp__codex_app__get_usage_limits`). Use it only if it is actually exposed in this session. Feed its fresh response to `limitcheck status --json --provider codex` and use the lowest remaining percentage across every returned window.
+
+If the tool is absent, `No input` means usage is unknown. For a user-set numerical boundary, stop before long or quota-heavy work and ask for a fresh provider payload or an explicit waiver. Never use sample output, token counts, screenshots, or a stale `usage.json` as a live value. Save only sanitized provider, `checkedAt`, window names, used/remaining percentages, units, and reset times; do not persist credentials or raw account identifiers.
+<!-- limitcheck:skill-end -->
+

@@ -5,6 +5,8 @@ import { dirname, relative, resolve } from "node:path";
 
 const START = "<!-- limitcheck:begin -->";
 const END = "<!-- limitcheck:end -->";
+const SKILL_START = "<!-- limitcheck:skill-begin -->";
+const SKILL_END = "<!-- limitcheck:skill-end -->";
 
 function readPackageFile(path) {
   return readFileSync(new URL(path, import.meta.url), "utf8");
@@ -43,6 +45,44 @@ function upsertBlock(root, path, block) {
   return { path: relativePath(root, absolutePath), status: "created" };
 }
 
+function managedSkillBlock(content) {
+  const pattern = new RegExp(SKILL_START + "([\\s\\S]*?)" + SKILL_END, "m");
+  const match = content.match(pattern);
+  if (!match) throw new Error("Limitcheck skill is missing its managed guidance block.");
+  return match[1].trim();
+}
+
+function installSkill(root, path, content) {
+  const absolutePath = resolve(root, path);
+  if (!existsSync(absolutePath)) {
+    mkdirSync(dirname(absolutePath), { recursive: true });
+    writeFileSync(absolutePath, content);
+    return { path: relativePath(root, absolutePath), status: "created" };
+  }
+
+  const current = readFileSync(absolutePath, "utf8");
+  const managed = managedSkillBlock(content);
+  const block = SKILL_START + "\n" + managed + "\n" + SKILL_END;
+  const pattern = new RegExp(SKILL_START + "[\\s\\S]*?" + SKILL_END, "m");
+  let next;
+
+  if (pattern.test(current)) {
+    next = current.replace(pattern, block);
+  } else {
+    const legacyIndex = current.indexOf(managed);
+    if (legacyIndex !== -1) {
+      next = current.slice(0, legacyIndex) + block + current.slice(legacyIndex + managed.length);
+    } else {
+      next = current.trimEnd() + (current.trim() ? "\n\n" : "") + block + "\n";
+    }
+  }
+
+  if (next === current) return { path: relativePath(root, absolutePath), status: "exists" };
+  mkdirSync(dirname(absolutePath), { recursive: true });
+  writeFileSync(absolutePath, next);
+  return { path: relativePath(root, absolutePath), status: "updated" };
+}
+
 export function installAgentGuidance(workspace = process.cwd()) {
   const root = resolve(workspace);
   const skill = readPackageFile("../skills/limitcheck/SKILL.md");
@@ -50,9 +90,9 @@ export function installAgentGuidance(workspace = process.cwd()) {
   const body = skill.replace(/^---[\s\S]*?---\s*/, "").trim();
 
   return [
-    writeIfMissing(root, ".agents/skills/limitcheck/SKILL.md", skill),
-    writeIfMissing(root, ".claude/skills/limitcheck/SKILL.md", skill),
-    writeIfMissing(root, ".opencode/skills/limitcheck/SKILL.md", skill),
+    installSkill(root, ".agents/skills/limitcheck/SKILL.md", skill),
+    installSkill(root, ".claude/skills/limitcheck/SKILL.md", skill),
+    installSkill(root, ".opencode/skills/limitcheck/SKILL.md", skill),
     writeIfMissing(root, ".cursor/rules/limitcheck.mdc", cursorRule),
     upsertBlock(root, "AGENTS.md", body),
     upsertBlock(root, "CLAUDE.md", body),
@@ -88,7 +128,9 @@ export function installGlobalAgentGuidance(home = homedir()) {
       return always || parentExists || commands.some(commandAvailable);
     })
     .map(({ path, content }) => {
-      const result = writeIfMissing(root, path, content);
+      const result = path.endsWith("/SKILL.md")
+        ? installSkill(root, path, content)
+        : writeIfMissing(root, path, content);
       return { ...result, path: globalPath(root, path) };
     });
 }
